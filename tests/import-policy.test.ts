@@ -51,6 +51,36 @@ test("Canvas filtering uses the configured calendar day across UTC midnight and 
   });
 });
 
+test("Canvas history preserves deadlines and leaves unknown submission status explicit", async () => {
+  await inZone("America/New_York", async () => {
+    const done = "BEGIN:VTODO\nUID:finished-todo\nSUMMARY:finished-todo\nDUE:20261005T180000Z\nSTATUS:COMPLETED\nEND:VTODO";
+    const content = calendar([
+      event("old-timed", "DTSTART:20261005T180000Z").replace("END:VEVENT", "STATUS:CONFIRMED\nEND:VEVENT"),
+      event("old-all-day", "DTSTART;VALUE=DATE:20261005"),
+      event("elapsed-today", "DTSTART:20261006T050000Z"),
+      event("all-day-today", "DTSTART;VALUE=DATE:20261006"),
+      done,
+    ].join("\n"));
+    const standard = await parseFeed(content, feed, "Canvas");
+    assert.deepEqual(canvasImportWindow(standard.tasks, new Set(), now).tasks.map(item => item.name), [
+      "elapsed-today", "all-day-today",
+    ]);
+    const history = await parseFeed(content, feed, "Canvas", { canvasHistoryAsOf: now });
+    assert.deepEqual(history.tasks.map(({ id, dueAt, allDay }) => ({ id, dueAt, allDay })),
+      standard.tasks.map(({ id, dueAt, allDay }) => ({ id, dueAt, allDay })));
+    assert.deepEqual(history.tasks.map(({ name, status }) => [name, status]), [
+      ["old-timed", "Submission unknown"],
+      ["old-all-day", "Submission unknown"],
+      ["elapsed-today", "Submission unknown"],
+      ["all-day-today", "To Do"],
+      ["finished-todo", "Submitted/Done"],
+    ]);
+    assert.equal(history.tasks[1].dueAt, "2026-10-05");
+    const gradescope = await parseFeed(content, feed, "Gradescope");
+    assert.deepEqual(await parseFeed(content, feed, "Gradescope", { canvasHistoryAsOf: now }), gradescope);
+  });
+});
+
 test("Canvas defaults to New York and preserves existing history and non-Canvas tasks", async () => {
   await inZone(undefined, async () => {
     const history = { ...task("history", "2026-10-05T18:00:00Z"), status: "Submitted/Done" as const, category: "Other" as const };

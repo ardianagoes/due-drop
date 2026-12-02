@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import ical, { type DateWithTimeZone, type ParameterValue } from "node-ical";
+import { calendarDate } from "./import-policy";
 import { isTask, localDay, safeUrl, type Task } from "./tasks";
 
 function text(value: ParameterValue | undefined): string {
@@ -16,11 +17,14 @@ function dateOnly(date: DateWithTimeZone): string {
   return ["year", "month", "day"].map(type => parts.find(part => part.type === type)?.value).join("-");
 }
 
-export async function parseFeed(content: string, feedIdentity: string, source: "Canvas" | "Gradescope") {
+export async function parseFeed(content: string, feedIdentity: string, source: "Canvas" | "Gradescope",
+  options: { canvasHistoryAsOf?: Date } = {}) {
   if (!/^BEGIN:VCALENDAR\s*$/m.test(content.replace(/\r/g, "")) || !content.includes("END:VCALENDAR")) {
     throw new Error("This URL did not return an ICS calendar. Copy the calendar subscription URL.");
   }
   const data = await ical.async.parseICS(content);
+  const historyAsOf = source === "Canvas" ? options.canvasHistoryAsOf : undefined;
+  const historyDay = historyAsOf && calendarDate(historyAsOf, process.env.APP_TIMEZONE || "America/New_York");
   const tasks: Task[] = [];
   let skipped = 0;
   let recurring = 0;
@@ -41,6 +45,12 @@ export async function parseFeed(content: string, feedIdentity: string, source: "
       allDay: Boolean(due.dateOnly), category: "Homework", status: "To Do",
       urls: link && link.length <= 4096 ? [link] : [], source,
     };
+    if (historyAsOf && historyDay && (task.allDay ? task.dueAt < historyDay : due < historyAsOf)) {
+      // VEVENT STATUS describes a calendar event, not an assignment submission.
+      if (event.type === "VTODO" && event.status === "COMPLETED") task.status = "Submitted/Done";
+      else if (event.type === "VTODO" && event.status === "IN-PROCESS") task.status = "In Progress";
+      else if (!(event.type === "VTODO" && event.status === "NEEDS-ACTION")) task.status = "Submission unknown";
+    }
     // Apply the same contract as saved rows so a feed cannot poison later reads.
     if (!isTask(task)) { skipped++; continue; }
     tasks.push(task);

@@ -17,6 +17,11 @@ export async function POST(request: Request) {
       typeof body.url !== "string" || body.url.length > 4096 || (body.source !== "Canvas" && body.source !== "Gradescope")) {
       throw new HttpError(400, "Provide a calendar feed URL and valid source.");
     }
+    const canvasOption = body.source === "Canvas" && "includePastDue" in body;
+    if (canvasOption && typeof body.includePastDue !== "boolean") {
+      throw new HttpError(400, "Choose whether to include past-due Canvas assignments.");
+    }
+    const includePastDue = canvasOption && body.includePastDue === true;
     const url = allowedFeedUrl(body.url);
     const limit = await supabase.rpc("consume_import_slot");
     databaseError(limit.error);
@@ -24,12 +29,14 @@ export async function POST(request: Request) {
     if (!allowance || typeof allowance.allowed !== "boolean") throw new HttpError(503, "Feed import rate limiting is unavailable.");
     if (!allowance.allowed) return reply({ error: "Import limit reached. Try again in a few minutes." }, 429, { "Retry-After": String(allowance.retryAfter) });
     const content = await fetchFeed(url);
-    const result = await parseFeed(content, url.href, body.source);
-    const window = body.source === "Canvas"
+    const result = await parseFeed(content, url.href, body.source, includePastDue ? { canvasHistoryAsOf: new Date() } : undefined);
+    const window = body.source === "Canvas" && !includePastDue
       ? canvasImportWindow(result.tasks, await listTaskIds(supabase, user.id))
       : { tasks: result.tasks, skippedPast: 0 };
     const unique = [...new Map(window.tasks.map(task => [task.id, task])).values()];
-    const saved = await supabase.rpc("import_tasks", { p_tasks: unique.map(task => toTaskRow(task, user.id)) as Json });
+    const saved = await supabase.rpc(includePastDue ? "import_canvas_history" : "import_tasks", {
+      p_tasks: unique.map(task => toTaskRow(task, user.id)) as Json,
+    });
     databaseError(saved.error);
     return reply({ count: saved.data, skippedPast: window.skippedPast, warnings: result.warnings });
   } catch (error) {

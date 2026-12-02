@@ -204,15 +204,30 @@ Its twelve-second total deadline now includes DNS resolution. It sends the
 required explicit User-Agent. No private feed URL is retained in task storage.
 
 Imports remain ten attempts per account per ten minutes, including failed
-downloads. Canvas ignores new past calendar dates using `APP_TIMEZONE`, preserving
-existing history and status/category. Gradescope behavior and all-day/timed date
-semantics remain unchanged. Recurring series are skipped rather than expanded.
+downloads. By default, Canvas skips new assignments dated before today in
+`APP_TIMEZONE` and can refresh existing assignments. In **Settings → Calendar
+imports**, the Canvas-only **Include past-due assignments** option starts unchecked.
+Checking it adds missing assignments from the feed at their original deadlines,
+including older ones, without updating saved assignments. Reusing the same feed
+keeps its per-assignment IDs. Newly added past-due items without explicit to-do
+status show **Submission unknown**. The overdue display indicates a passed
+deadline. Users can confirm the status in DueDrop. Instructure documents up to
+30 days of past events and 1,000 items in its [Canvas calendar feed guide](https://community.instructure.com/en/instructure/kb/articles/662804-how-do-i-view-the-calendar-ical-feed-to-import-and-subscribe-to-an-external-calendar).
+Gradescope import, the recurring-series policy, and all-day/timed deadline handling are unchanged.
+
+Apply [the Canvas history migration](../supabase/migrations/20261201000000_canvas_past_due_import.sql)
+to the matching Supabase project before rolling out the new option. It adds the
+unknown status and an insert-only RPC. Existing tasks and RLS policies are retained.
+Once rows use the new status, keep a build that understands it when rolling back.
+For a manual check, import a feed with the option off, turn it on and check that
+past-due items appear, edit one of them, then import the same feed again with the
+option on to confirm its status, category and edited details are retained.
 
 The compatibility identifiers `deadline-desk.tasks.v1`,
 `deadline-desk.migration-owner.v1`, `deadline-desk.migration-key.v1`, `dd-email-link`
 and `dd-recovery` intentionally retain their old names. Changing them could lose
-browser-backup access or interrupt authentication. Task types, existing SQL and
-API request/response bodies retain their contracts.
+browser-backup access or interrupt authentication. Existing request shapes and
+saved tasks remain compatible. The optional `includePastDue` field applies only to Canvas imports.
 
 ## Checks and repository organization
 

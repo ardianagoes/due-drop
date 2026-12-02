@@ -40,6 +40,18 @@ test("the single status selector emits existing API statuses; completed history 
   await click('[role="tab"][id$="completed"]'); assert.ok(q('[data-task-id="Done task"][data-completed="true"]'));
   await click('[aria-label="Edit Done task"]'); assert.equal(q<HTMLSelectElement>('dialog [name="status"]').value, "Submitted/Done");
 });
+
+test("a past Canvas assignment displays its overdue deadline and unknown submission status", async () => {
+  await mount({ tasks: [task("Past Canvas assignment", "2026-11-08", "Submission unknown")] });
+  const row = q('[aria-label="Overdue"] .task-row');
+  assert.equal(row.querySelector("time")?.dateTime, "2026-11-08");
+  assert.equal(row.querySelector(".urgency-label")?.textContent, "Overdue");
+  const status = q<HTMLSelectElement>('[aria-label="Status for Past Canvas assignment"]');
+  assert.equal(status.selectedOptions[0]?.textContent, "Unknown");
+  assert.equal(status.closest("label")?.title, "Status: Submission unknown");
+  await click('[aria-label="Edit Past Canvas assignment"]');
+  assert.equal(q<HTMLSelectElement>('dialog [name="status"]').value, "Submission unknown");
+});
 test("calendar and monthly mobile agenda retain completed tasks, full time labels, and day details", async () => {
   await mount(); await click('[aria-label="Calendar view"]');
   assert.ok(q('.calendar-desktop button[data-completed="true"]'));
