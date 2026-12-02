@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
+import CalendarImportSettings, { type CalendarImportRequest } from "../components/calendar-import-settings";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1:3000" });
 let root: Root, container: HTMLDivElement, createRoot: typeof import("react-dom/client").createRoot;
 let Shell: typeof import("../components/workspace-shell").default;
 before(async () => {
-  for (const key of ["window", "document", "Element", "HTMLElement", "HTMLInputElement", "HTMLDialogElement", "Event", "MouseEvent", "KeyboardEvent"])
+  for (const key of ["window", "document", "Element", "HTMLElement", "HTMLInputElement", "HTMLDialogElement", "Event", "MouseEvent", "KeyboardEvent", "FormData"])
     Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key as keyof typeof dom.window] });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -19,10 +20,10 @@ afterEach(async () => { await act(async () => root?.unmount()); container?.remov
 after(() => dom.window.close());
 const q = <T extends Element = HTMLElement>(selector: string) => { const item = container.querySelector<T>(selector); assert.ok(item, selector); return item; };
 async function click(selector: string) { await act(async () => { q(selector).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); }); }
-async function mount() {
+async function mount(onImport: (input: CalendarImportRequest) => Promise<boolean> = async () => false) {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root.render(createElement(Shell, { email: "", tasks: [], ready: true, saving: false, hasError: false, now: Date.now(), category: "All", onCategoryChange() {}, onSignOut() {},
-    settings: createElement("form", { "aria-label": "Import feed" }, createElement("input", { name: "feed" })),
+    settings: createElement(CalendarImportSettings, { onImport, disabled: false, importing: false, message: "" }),
     renderCreator: (onBusyChange, initialFiles) => createElement("div", { "data-pasted-count": initialFiles.length }, createElement("button", { onClick: () => onBusyChange(true) }, "Begin operation"), createElement("button", { onClick: () => onBusyChange(false) }, "Finish operation")),
     children: section => createElement("h1", null, section),
   })));
@@ -47,8 +48,39 @@ test("creation is modal-only, restores focus, and cannot dismiss an in-flight op
 test("calendar imports live in Settings and do not occupy the task workspace", async () => {
   await mount(); assert.equal(container.querySelector('[name="feed"]'), null);
   await click('.workspace-sidebar [aria-label="Settings"]'); assert.ok(q('[name="feed"]'));
-  assert.match(q(".settings-section").textContent!, /Account/);
+  assert.match(q("dialog[open]").textContent!, /Account/);
   await click('[aria-label="Close settings"]'); assert.equal(container.querySelector('[name="feed"]'), null);
+});
+
+test("past-due import is unchecked by default, scoped to Canvas, and clears after success", async () => {
+  const requests: CalendarImportRequest[] = [];
+  await mount(async request => { requests.push(request); return requests.length === 2; });
+  await click('.workspace-sidebar [aria-label="Settings"]');
+  const form = q<HTMLFormElement>("form"), field = q<HTMLInputElement>('[name="feed"]');
+  const checkbox = '[name="includePastDue"]';
+  const url = "https://school.instructure.com/test.ics";
+  const submit = () => act(async () => { form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })); });
+  assert.equal(q<HTMLInputElement>(checkbox).checked, false);
+  field.value = url;
+  await submit();
+  assert.deepEqual(requests[0], { source: "Canvas", url });
+  assert.equal(field.value, url);
+  await act(async () => { q<HTMLInputElement>(checkbox).click(); });
+  await submit();
+  assert.deepEqual(requests[1], { source: "Canvas", url, includePastDue: true });
+  assert.equal(field.value, "");
+  assert.equal(q<HTMLInputElement>(checkbox).checked, false);
+
+  await act(async () => { q<HTMLInputElement>(checkbox).click(); });
+  await act(async () => {
+    const source = q<HTMLSelectElement>('[name="source"]');
+    source.value = "Gradescope";
+    source.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  assert.equal(container.querySelector(checkbox), null);
+  field.value = "https://www.gradescope.com/test.ics";
+  await submit();
+  assert.deepEqual(requests[2], { source: "Gradescope", url: field.value });
 });
 
 test("Tab and Shift+Tab cycle within the modal instead of losing focus to browser chrome", async () => {

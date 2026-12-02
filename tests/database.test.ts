@@ -25,6 +25,7 @@ before(async () => {
     insert into auth.users values ('${alice}'), ('${bob}');
   `);
   await db.exec(await readFile(migrationPath, "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261201000000_canvas_past_due_import.sql", import.meta.url), "utf8"));
 });
 after(async () => { await db.close(); });
 
@@ -132,6 +133,41 @@ test("Repeated Canvas feed imports create one database record and preserve statu
     await importTasks(history.tasks.map(item => toTaskRow(item, alice)));
     const records = await db.query<{ name: string; status: string; category: string }>("select name,status,category from public.tasks where id=$1", [id]);
     assert.deepEqual(records.rows, [{ name: "Moved assignment", status: "Submitted/Done", category: "Applications" }]);
+  });
+});
+
+test("Canvas history import is insert-only, idempotent and scoped to the caller", async () => {
+  async function importHistory(tasks: unknown[]) {
+    return (await db.query<{ count: number }>("select public.import_canvas_history($1::jsonb) as count",
+      [JSON.stringify(tasks)])).rows[0].count;
+  }
+  const saved = task("history-edited", { name: "My title", due_at: null, due_date: "2026-10-04",
+    category: "Other", status: "Submitted/Done", urls: ["https://example.edu/my-link"] });
+  const fresh = task("history-new", { status: "Submission unknown", user_id: bob, source: "Gradescope" });
+
+  await asUser(alice, async () => {
+    await importTasks([saved]);
+    const batch = [task("history-edited", { name: "Title from the feed" }), fresh];
+    assert.equal(await importHistory(batch), 1);
+    assert.equal(await importHistory(batch), 0);
+    const tasks = await db.query("select id, name, due_date::text, category, status, urls, source from public.tasks where id in ($1, $2) order by id",
+      [saved.id, fresh.id]);
+    assert.deepEqual(tasks.rows, [
+      { id: saved.id, name: "My title", due_date: "2026-10-04", category: "Other", status: "Submitted/Done", urls: ["https://example.edu/my-link"], source: "Canvas" },
+      { id: fresh.id, name: fresh.name, due_date: null, category: "Homework", status: "Submission unknown", urls: [], source: "Canvas" },
+    ]);
+    const timing = await db.query("select due_at = $2::timestamptz as original_deadline from public.tasks where id=$1", [fresh.id, fresh.due_at]);
+    assert.deepEqual(timing.rows, [{ original_deadline: true }]);
+    await db.query("update public.tasks set status='In Progress' where id=$1", [fresh.id]);
+    assert.equal(await importHistory(batch), 0);
+    assert.deepEqual((await db.query("select status from public.tasks where id=$1", [fresh.id])).rows, [{ status: "In Progress" }]);
+  });
+  await asUser(bob, async () => {
+    assert.equal((await db.query("select id from public.tasks where id=$1", [fresh.id])).rows.length, 0);
+    assert.equal(await importHistory([fresh]), 1);
+  });
+  await asUser(null, async () => {
+    await assert.rejects(importHistory([fresh]), /permission denied/);
   });
 });
 

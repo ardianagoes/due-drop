@@ -1,5 +1,5 @@
 export const CATEGORIES = ["Homework", "Applications", "Job Tasks", "Other"] as const;
-export const STATUSES = ["To Do", "In Progress", "Submitted/Done"] as const;
+export const STATUSES = ["To Do", "In Progress", "Submitted/Done", "Submission unknown"] as const;
 export type Category = typeof CATEGORIES[number];
 export type Status = typeof STATUSES[number];
 export type Task = {
@@ -14,6 +14,10 @@ export type Task = {
   urls: string[];
   source: "Manual" | "Canvas" | "Gradescope";
 };
+
+export function editableStatuses(task: Task): readonly Status[] {
+  return task.source === "Canvas" ? STATUSES : STATUSES.filter(status => status !== "Submission unknown" || status === task.status);
+}
 
 // Literal class names let Tailwind discover every category color at build time.
 export const CATEGORY_STYLE: Record<Category, string> = {

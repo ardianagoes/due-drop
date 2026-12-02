@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { browserClient } from "@/lib/supabase/client";
 import { isTask, type Category, type Status, type Task } from "@/lib/tasks";
@@ -10,9 +10,9 @@ import { isScreenshotImportResult, type ScreenshotImportItem } from "@/lib/scree
 import TaskWorkspace from "./task-workspace";
 import TaskCreator from "./task-creator";
 import WorkspaceShell from "./workspace-shell";
+import CalendarImportSettings, { type CalendarImportRequest } from "./calendar-import-settings";
 
 const STORAGE_KEY = "deadline-desk.tasks.v1";
-const control = "control";
 const button = "button-primary";
 
 export default function Dashboard({ user, timezone, screenshotAnalysisEnabled = false }: { user: { id: string; email: string }; timezone: string; screenshotAnalysisEnabled?: boolean }) {
@@ -186,26 +186,27 @@ export default function Dashboard({ user, timezone, screenshotAnalysisEnabled = 
     finally { busy.current = false; setSaving(false); }
   }
 
-  async function importFeed(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy.current) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
+  async function importFeed(input: CalendarImportRequest): Promise<boolean> {
+    if (busy.current) return false;
     busy.current = true; setSaving(true); ++readSequence.current; setImporting(true);
     setImportMessage("");
     try {
       const result = await apiRequest("/api/import", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: String(data.get("feed")), source: String(data.get("source")) }),
+        body: JSON.stringify(input),
         signal: AbortSignal.timeout(20000),
       });
       if (!Number.isInteger(result.count) || !Number.isInteger(result.skippedPast) || !Array.isArray(result.warnings)) throw new Error("Could not confirm this import.");
-      setImportMessage(`Imported or refreshed ${result.count} assignments.${result.skippedPast ? ` Skipped ${result.skippedPast} past assignments.` : ""}${result.warnings.length ? " " + result.warnings.join(" ") : ""}`);
+      const summary = input.includePastDue
+        ? `Imported ${result.count} new ${result.count === 1 ? "assignment" : "assignments"}. Existing assignments were kept.`
+        : `Imported or refreshed ${result.count} assignments.${result.skippedPast ? ` Skipped ${result.skippedPast} past assignments.` : ""}`;
+      setImportMessage(summary + (result.warnings.length ? " " + result.warnings.join(" ") : ""));
       await loadTasks();
       setCategory("All");
-      form.reset(); // Do not retain private feed tokens in the form or storage.
+      return true;
     } catch (error) {
       setImportMessage(error instanceof Error && error.name !== "TimeoutError" ? error.message : "Import timed out. Try again.");
+      return false;
     } finally { busy.current = false; setSaving(false); setImporting(false); }
   }
 
@@ -214,15 +215,7 @@ export default function Dashboard({ user, timezone, screenshotAnalysisEnabled = 
     renderCreator={(onBusyChange, initialFiles) => <TaskCreator tasks={tasks} disabled={!ready || saving} analysisEnabled={screenshotAnalysisEnabled}
       timezone={timezone} onAnalyze={analyzeScreenshot} onSaveTask={saveCreatedTask} onImportScreenshot={importReviewedScreenshot}
       onBusyChange={onBusyChange} initialFiles={initialFiles} />}
-    settings={<section className="settings-section">
-      <h3>Calendar imports</h3><p className="mb-5">Connect a private Canvas or Gradescope ICS feed. Import again to refresh deadlines and keep your statuses. New Canvas assignments start today.</p>
-      <form onSubmit={importFeed} className="space-y-4 text-sm text-slate-300">
-        <label className="block">Source<select name="source" className={`${control} mt-1.5`}><option>Canvas</option><option>Gradescope</option></select></label>
-        <label className="block">Private calendar feed URL<input name="feed" className={`${control} mt-1.5`} type="text" required maxLength={4096} placeholder="https://…/calendar.ics" autoComplete="off" spellCheck={false} /></label>
-        <button className={button} type="submit" disabled={!ready || saving}>{importing ? "Importing…" : "Import feed"}</button>
-        {importMessage && <p role="status" className="text-sm leading-relaxed text-slate-300">{importMessage}</p>}
-      </form><p className="mt-4">Gradescope needs an ICS feed from your institution or an exporter. A course page URL will not work. Feed URLs remain private and are cleared after a successful import.</p>
-    </section>}>
+    settings={<CalendarImportSettings disabled={!ready || saving} importing={importing} message={importMessage} onImport={importFeed} />}>
     {(section, onSectionChange, onCreate) => <>
     {storageError && <p role="alert" className="alert-error mb-4">{storageError}</p>}
     {migrationError && <p role="alert" className="alert-info mb-4">{migrationError}</p>}

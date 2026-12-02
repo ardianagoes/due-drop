@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
-import { CATEGORIES, STATUSES, type Status, type Task } from "@/lib/tasks";
+import { CATEGORIES, editableStatuses, type Status, type Task } from "@/lib/tasks";
 import { possibleDuplicate, type AssignmentDraft } from "@/lib/assignment-draft";
 import { draftFromTask, taskFromEditDraft } from "@/lib/task-editing";
 import { trapDialogTab } from "./dialog-focus";
@@ -48,7 +48,7 @@ export default function TaskEditDialog({ task, tasks, disabled, onSave, onClose 
         </div>}
         <div className="grid grid-cols-2 gap-3">
           <label>Category<select name="category" className="control mt-1" value={draft.category} onChange={event => update({ category: event.target.value as Task["category"] })}>{CATEGORIES.map(item => <option key={item}>{item}</option>)}</select></label>
-          <label>Status<select name="status" className="control mt-1" value={status} onChange={event => setStatus(event.target.value as Status)}>{STATUSES.map(item => <option key={item}>{item}</option>)}</select></label>
+          <label>Status<select name="status" className="control mt-1" value={status} onChange={event => setStatus(event.target.value as Status)}>{editableStatuses(task).map(item => <option key={item}>{item}</option>)}</select></label>
         </div>
         <label className="block">Useful URLs (optional)<textarea name="urls" className="control mt-1" rows={2} value={draft.urls} onChange={event => update({ urls: event.target.value })} /></label>
         {duplicate && <label className="flex items-start gap-2 text-xs text-amber-200"><input type="checkbox" required checked={allowDuplicate} onChange={event => setAllowDuplicate(event.target.checked)} />Another task has this name and deadline. Keep both tasks.</label>}

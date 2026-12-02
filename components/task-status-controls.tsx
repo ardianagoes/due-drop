@@ -1,6 +1,13 @@
 "use client";
 import { Circle, CircleCheck, CircleDot } from "lucide-react";
-import { STATUSES, type Status, type Task } from "@/lib/tasks";
+import { editableStatuses, type Status, type Task } from "@/lib/tasks";
+
+const STATUS_LABEL: Record<Status, string> = {
+  "To Do": "To do",
+  "In Progress": "In progress",
+  "Submitted/Done": "Done",
+  "Submission unknown": "Unknown",
+};
 
 export default function TaskStatusControls({ task, disabled, onStatusChange }: {
   task: Task; disabled?: boolean; onStatusChange: (id: string, status: Status) => void;
@@ -9,7 +16,7 @@ export default function TaskStatusControls({ task, disabled, onStatusChange }: {
   return <label className="task-status" data-status={task.status} title={`Status: ${task.status}`}>
     <Icon size={13} aria-hidden="true" /><select disabled={disabled} aria-label={`Status for ${task.name}`} value={task.status}
       onChange={event => onStatusChange(task.id, event.target.value as Status)}>
-      {STATUSES.map(status => <option key={status} value={status}>{status === "Submitted/Done" ? "Done" : status === "To Do" ? "To do" : "In progress"}</option>)}
+      {editableStatuses(task).map(status => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}
     </select>
   </label>;
 }
